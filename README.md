@@ -15,7 +15,10 @@ Offload headless Blender Cycles renders, bakes, rigs, and Python builds to Googl
 Complete the one-time `google-colab-cli` installation and sign-in in [docs/setup.md](docs/setup.md), then install `colab-blender`:
 
 ```bash
-# Install the CLI tool (includes optional Pillow frame verification)
+# Install directly from GitHub (includes optional Pillow frame verification)
+uv tool install "colab-blender[verify] @ git+https://github.com/joffewilliam/colab-blender.git"
+
+# Or from a local clone
 uv tool install ".[verify]"
 # Or with pip inside a virtual environment
 pip install ".[verify]"

@@ -125,9 +125,15 @@ Create or edit `~/.config/colab-cli/settings.json` to silence update prompts:
 Clone the repository and install with `uv` (or `pip`):
 
 ```bash
-git clone <YOUR_REPO_URL> colab-blender
+git clone https://github.com/joffewilliam/colab-blender.git
 cd colab-blender
 uv tool install ".[verify]"
+```
+
+Or install directly from GitHub with `uv`:
+
+```bash
+uv tool install "colab-blender[verify] @ git+https://github.com/joffewilliam/colab-blender.git"
 ```
 
 The `[verify]` extra installs Pillow so downloaded frames are decoded and checked for exact resolution and accidental all-black renders. Without Pillow, `colab-blender` still validates file signatures, non-trivial size, and PNG dimensions from headers.

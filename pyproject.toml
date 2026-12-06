@@ -31,6 +31,11 @@ dev = ["pytest>=8.0", "Pillow>=10.0"]
 [project.scripts]
 colab-blender = "colab_blender.cli:main"
 
+[project.urls]
+Homepage = "https://github.com/joffewilliam/colab-blender"
+Repository = "https://github.com/joffewilliam/colab-blender"
+Issues = "https://github.com/joffewilliam/colab-blender/issues"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

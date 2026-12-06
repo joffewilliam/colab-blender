@@ -46,7 +46,7 @@ Do not run `colab auth` to fix CLI 401/403 errors; `colab auth` only injects cre
 ## 3. Install `colab-blender`
 
 ```bash
-uv tool install ".[verify]"
+uv tool install "colab-blender[verify] @ git+https://github.com/joffewilliam/colab-blender.git"
 ```
 
 ## 4. Verify
