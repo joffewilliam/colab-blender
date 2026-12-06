@@ -102,12 +102,15 @@ GPU_CATALOG: dict[str, GpuSpec] = {
 }
 
 GPU_PRESETS: tuple[tuple[str, str], ...] = (
-    ("G4,L4", "G4 (96 GB Blackwell OptiX, ~$0.85-$1.10/hr) -> fallback L4 (24 GB OptiX, ~$0.30-$0.48/hr)"),
-    ("L4,T4", "L4 (24 GB Ada OptiX, ~$0.30-$0.48/hr) -> fallback T4 (16 GB, ~$0.11-$0.17/hr)"),
-    ("G4,L4,T4", "G4 -> L4 -> T4 (try fastest GPU first, fall back down the stack)"),
-    ("T4", "T4 only (16 GB, ~$0.11-$0.17/hr; cheapest GPU, widest availability)"),
-    ("A100,L4", "A100 (40/80 GB CUDA, ~$0.68-$1.50/hr) -> fallback L4"),
-    ("CPU", "CPU only (~0.26 CU/hr / ~$0.03/hr; non-Cycles builds and checks)"),
+    ("G4", "G4 only — NVIDIA RTX PRO 6000 Blackwell (96 GB, OptiX RT, ~8.5-11.0 CU/hr, ~$0.85-$1.10/hr)"),
+    ("A100", "A100 only — NVIDIA A100 (40/80 GB, CUDA / no RT cores, ~6.8-15.0 CU/hr, ~$0.68-$1.50/hr)"),
+    ("T4", "T4 only — NVIDIA T4 (15-16 GB, OptiX/CUDA, ~1.1-1.7 CU/hr, ~$0.11-$0.17/hr)"),
+    ("L4", "L4 only — NVIDIA L4 (24 GB Ada, OptiX RT, ~3.0-4.8 CU/hr, ~$0.30-$0.48/hr)"),
+    ("G4,L4", "G4 -> fallback L4 (96 GB Blackwell -> 24 GB Ada)"),
+    ("L4,T4", "L4 -> fallback T4 (24 GB Ada -> 16 GB T4)"),
+    ("G4,L4,T4", "G4 -> fallback L4 -> fallback T4"),
+    ("A100,L4", "A100 -> fallback L4 (40/80 GB CUDA -> 24 GB Ada)"),
+    ("CPU", "CPU only — High-RAM CPU (8 vCPU, ~0.26 CU/hr, ~$0.03/hr; non-Cycles builds and checks)"),
 )
 
 

@@ -12,9 +12,9 @@ description: >-
 
 Offload heavy Blender work (Cycles animation renders, texture bakes, rigging, procedural builds, and validation checks) to Google Colab GPU virtual machines (VMs) through `colab-blender` and `google-colab-cli`.
 
-## Interactive setup (ask only what is missing)
+## Interactive install and setup (ask only what is missing)
 
-Run this setup flow when the user asks to set up or configure `colab-blender`, or before the first run when `colab-blender configure --show` reports no saved defaults file.
+Run this setup flow automatically whenever the user asks to **install**, **set up**, or **configure** `colab-blender`, or before the first run when `colab-blender configure --show` reports no saved defaults file. Do not finish an install without configuring defaults unless the user already has a saved profile or declined configuration.
 
 ### Rule: skip what the user already stated
 
@@ -30,12 +30,15 @@ Run this setup flow when the user asks to set up or configure `colab-blender`, o
 
 ### Questions to include (only for unspecified settings)
 
-1. **Target GPU and fallback order** (show specs and approximate cost in every option; note that Colab rates are dynamic and assume 100 CU ≈ $9.99):
-   - `G4,L4` — NVIDIA RTX PRO 6000 Blackwell (96 GB, OptiX RT, ~8.5-11.0 CU/hr / ~$0.85-$1.10/hr) -> fallback to L4 (24 GB, OptiX RT, ~3.0-4.8 CU/hr / ~$0.30-$0.48/hr). Best for heavy production Cycles renders.
-   - `L4,T4` *(Recommended for balanced cost)* — NVIDIA L4 (24 GB, Ada OptiX RT, ~3.0-4.8 CU/hr / ~$0.30-$0.48/hr) -> fallback to T4 (16 GB, ~1.1-1.7 CU/hr / ~$0.11-$0.17/hr).
-   - `T4` — NVIDIA T4 (16 GB, ~1.1-1.7 CU/hr / ~$0.11-$0.17/hr). Cheapest GPU, widest availability.
-   - `A100,L4` — NVIDIA A100 (40/80 GB, CUDA only / no RT cores, ~6.8-15.0 CU/hr / ~$0.68-$1.50/hr) -> fallback to L4.
-   - `CPU` — High-RAM CPU (8 vCPU, ~0.26 CU/hr / ~$0.03/hr). Non-Cycles geometry builds and checks only.
+1. **Target GPU or fallback order** (always list single-GPU targets first in this exact order, then fallbacks, with specs and approximate cost; note that Colab rates vary dynamically and assume 100 CU ≈ $9.99):
+   - `G4` only — NVIDIA RTX PRO 6000 Blackwell (96 GB, OptiX RT, ~8.5-11.0 CU/hr / ~$0.85-$1.10/hr).
+   - `A100` only — NVIDIA A100 (40/80 GB, CUDA / no RT cores, ~6.8-15.0 CU/hr / ~$0.68-$1.50/hr).
+   - `T4` only — NVIDIA T4 (15-16 GB, OptiX/CUDA, ~1.1-1.7 CU/hr / ~$0.11-$0.17/hr).
+   - `L4` only — NVIDIA L4 (24 GB Ada, OptiX RT, ~3.0-4.8 CU/hr / ~$0.30-$0.48/hr).
+   - `G4,L4` — G4 (96 GB) -> fallback L4 (24 GB).
+   - `L4,T4` — L4 (24 GB) -> fallback T4 (16 GB).
+   - `G4,L4,T4` — G4 (96 GB) -> fallback L4 (24 GB) -> fallback T4 (16 GB).
+   - `CPU` only — High-RAM CPU (8 vCPU, ~0.26 CU/hr / ~$0.03/hr; non-Cycles builds and checks).
    *(See [references/gpu-tiers.md](./references/gpu-tiers.md) for the full table including `H100`.)*
 
 2. **Retry interval on `503 Service Unavailable`**:
