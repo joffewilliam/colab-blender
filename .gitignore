@@ -1,0 +1,56 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Secrets, auth, and Colab CLI state (never commit)
+.env
+.env.*
+*oauth*.json
+*credentials*.json
+*token*.json
+client_secret*.json
+*secret*.json
+*secret*.txt
+*secret*.yaml
+*secret*.yml
+*.pem
+*.key
+sessions*.json
+sessions*.json.lock
+.colab-blender/
+.colab/
+
+# Render outputs, logs, and media
+*.blend
+*.blend1
+*.blend2
+*.png
+*.jpg
+*.jpeg
+*.exr
+*.mp4
+*.mov
+*.tar
+*.tgz
+*.tar.gz
+*.tar.xz
+*.zip
+*.log
+out/
+renders/
+frames/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,22 @@
+{
+  "shots": [
+    {
+      "id": "shot01_intro",
+      "blend": "scenes/shot01_packed.blend",
+      "frames": "1..120",
+      "out_subdir": "shot01",
+      "samples": 64,
+      "res_x": 1920,
+      "res_y": 1080
+    },
+    {
+      "id": "shot02_twos",
+      "blend": "scenes/shot02_packed.blend",
+      "frames": "1..144:2",
+      "out_subdir": "shot02",
+      "samples": 48,
+      "adaptive_threshold": 0.015,
+      "min_samples": 16
+    }
+  ]
+}

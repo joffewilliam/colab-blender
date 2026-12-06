@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "colab-blender"
+version = "0.1.0"
+description = "Offload headless Blender Cycles renders and Python jobs to Google Colab GPU VMs with chunked transfers, GPU denoising, and guaranteed session teardown."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+keywords = ["blender", "google-colab", "cycles", "gpu", "rendering", "3d"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Graphics :: 3D Rendering",
+]
+dependencies = []
+
+[project.optional-dependencies]
+verify = ["Pillow>=10.0"]
+dev = ["pytest>=8.0", "Pillow>=10.0"]
+
+[project.scripts]
+colab-blender = "colab_blender.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
