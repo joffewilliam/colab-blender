@@ -49,6 +49,9 @@ class ExecConfig:
     blender_url: str | None = None
     high_mem: bool = False
     acquire_hours: float = 1.0
+    retry_seconds: float = 30.0
+    primary_wait_minutes: float = 0.0
+    probe_threads: int = 1
     max_hours: float = 3.0
     poll_s: float = 15.0
     keep_session: bool = False
@@ -248,6 +251,9 @@ def run_exec(
             cfg.gpus,
             deadline=deadline,
             high_mem=cfg.high_mem,
+            retry_sleep_s=cfg.retry_seconds,
+            primary_wait_minutes=cfg.primary_wait_minutes,
+            probe_threads=cfg.probe_threads,
             max_hours=cfg.max_hours,
             log_fn=log,
         ):

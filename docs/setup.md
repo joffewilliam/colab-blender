@@ -138,7 +138,19 @@ uv tool install "colab-blender[verify] @ git+https://github.com/joffewilliam/col
 
 The `[verify]` extra installs Pillow so downloaded frames are decoded and checked for exact resolution and accidental all-black renders. Without Pillow, `colab-blender` still validates file signatures, non-trivial size, and PNG dimensions from headers.
 
-## Step 4: Verify your setup
+## Step 4: Configure defaults and verify your setup
+
+Run the interactive setup wizard to pick your target GPU (with specs and approximate costs shown), retry interval (`30`, `45`, or `60` seconds), safe multi-thread probe count (`1`-`3`), primary GPU wait window, and safety timeout:
+
+```bash
+colab-blender configure
+```
+
+You can pass flags for options you already know and add `--interactive` to be prompted only for the remaining choices:
+
+```bash
+colab-blender configure --gpu G4,L4 --retry-seconds 45 --interactive
+```
 
 Run the built-in diagnostic check:
 
@@ -186,15 +198,24 @@ After the command finishes:
 
 ## Choosing GPUs and managing compute units
 
-| Accelerator | VRAM | Notes |
-| --- | --- | --- |
-| `G4` | 96 GB | NVIDIA RTX PRO 6000 Blackwell. Fastest for Cycles OptiX and supports `--sub-workers 2`. Capacity is scarce, so pair with fallback (`--gpu G4,L4`). |
-| `L4` | 24 GB | Best balance of speed, availability, and compute-unit cost for production renders and multi-VM fleets (`--workers 2..4`). |
-| `T4` | 16 GB | Cheapest GPU and most widely available. Good for previews, script builds, and light scenes. |
-| `A100` / `H100` | 40-80 GB | High compute-unit burn rate; useful for heavy geometry or memory-bound scenes. |
-| `CPU` | Standard / High-RAM | Use `--gpu CPU --high-mem` for CPU-only geometry builds, checks, or non-Cycles scripts. |
+Google Colab compute-unit (CU) rates adjust dynamically by demand and RAM shape. The USD column assumes 100 CU ≈ $9.99 USD.
 
-Check your balance at any time:
+| Accelerator | Hardware | VRAM | Cycles backend | Approx. CU/hr | Approx. USD/hr | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `G4` | NVIDIA RTX PRO 6000 Blackwell | 96 GB | OptiX (RT cores) | ~8.5-11.0 | ~$0.85-$1.10 | Fastest for Cycles OptiX and `--sub-workers 2`. Scarce; pair with `L4` fallback (`--gpu G4,L4`). |
+| `L4` | NVIDIA L4 | 24 GB | OptiX (RT cores) | ~3.0-4.8 | ~$0.30-$0.48 | Best speed-to-cost ratio and availability for production renders and multi-VM fleets. |
+| `T4` | NVIDIA T4 | 15-16 GB | OptiX / CUDA | ~1.1-1.7 | ~$0.11-$0.17 | Cheapest GPU and widest availability. Good for previews, light scenes, and script builds. |
+| `A100` | NVIDIA A100 | 40-80 GB | CUDA (no RT cores) | ~6.8-15.0 | ~$0.68-$1.50 | High VRAM, but slower per dollar than `L4`/`G4` on raytracing. |
+| `H100` | NVIDIA H100 | 80 GB | CUDA (no RT cores) | ~15.0-18.0+ | ~$1.50-$1.80+ | Highest burn rate; lacks hardware RT cores. |
+| `CPU` | High-RAM CPU (8 vCPU) | N/A | CPU | ~0.26 | ~$0.03 | Use `--gpu CPU --high-mem` for non-Cycles geometry builds or checks. |
+
+Safe acquisition probing (`--probe-threads`):
+
+- `1` (default): one request per round; zero risk of duplicate VMs.
+- `2`: two staggered isolated probes (1.5 s apart); recommended for scarce `G4` slots. Any duplicate VM that succeeds in the same race window is stopped immediately, and HTTP 429 automatically steps back down to `1` probe.
+- `3`: maximum safe cap enforced by `colab-blender`.
+
+Check your live rate and balance at any time:
 
 ```bash
 colab usage

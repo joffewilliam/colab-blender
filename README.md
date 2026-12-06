@@ -6,8 +6,8 @@ Offload headless Blender Cycles renders, bakes, rigs, and Python builds to Googl
 
 ## What this repository includes
 
-- **CLI tool (`colab-blender`)**: five subcommands (`doctor`, `pack`, `render`, `exec`, `stop`) written with Python standard-library runtime dependencies (optional Pillow for pixel validation).
-- **Agent skill (`skills/colab-blender/`)**: drop-in `SKILL.md` runbook for Codex, Claude Code, Antigravity, and Claude.ai so agents use Colab GPUs safely without leaving billable VMs running.
+- **CLI tool (`colab-blender`)**: six subcommands (`configure`, `doctor`, `pack`, `render`, `exec`, `stop`) written with Python standard-library runtime dependencies (optional Pillow for pixel validation).
+- **Agent skill (`skills/colab-blender/`)**: drop-in `SKILL.md` runbook for Codex, Claude Code, Antigravity, and Claude.ai with adaptive multiple-choice setup (shows GPU specs, approximate compute-unit costs, retry intervals, and safe probe counts, and asks only for choices you have not already stated).
 - **Setup guide (`docs/setup.md`)**: full installation, OAuth2 and Application Default Credentials (ADC) authentication, Windows compatibility steps, GPU tiers, and troubleshooting.
 
 ## Quick start
@@ -24,10 +24,11 @@ uv tool install ".[verify]"
 pip install ".[verify]"
 ```
 
-Verify installation, sign-in, and compute-unit balance:
+Verify installation, sign-in, and compute-unit balance, and save your default GPU, retry interval, and safe probe count:
 
 ```bash
 colab-blender doctor
+colab-blender configure
 ```
 
 Pack external textures and fonts into a compressed copy of your `.blend` file locally before renting any GPU:
@@ -70,6 +71,7 @@ colab-blender exec \
 
 | Command | Purpose |
 | --- | --- |
+| `colab-blender configure` | Save default GPU order, retry interval (`30`/`45`/`60` s), safe probe count (`1`-`3`), primary GPU wait window, and watchdog hours interactively or via flags. |
 | `colab-blender doctor` | Check Python, `colab` CLI, authentication, active sessions, compute units, Pillow, and local Blender. |
 | `colab-blender pack IN OUT` | Pack external resources into a compressed copy of a `.blend` file without modifying the source. |
 | `colab-blender render` | Render a single `.blend` file or a multi-shot `--manifest` across 1..N Colab GPUs. |

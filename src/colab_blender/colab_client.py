@@ -24,10 +24,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from .config import MAX_SAFE_PROBE_THREADS, MIN_RETRY_SECONDS
 from .guard import DEFAULT_STATE_DIR, NO_WINDOW, safe_session_filename, start_guard, stop_guard
 
 UPLOAD_CHUNK_BYTES = 14 * 1024 * 1024
 DOWNLOAD_CHUNK_BYTES = 20 * 1024 * 1024
+PROBE_STAGGER_SECONDS = 1.5
 VALID_GPUS = ("T4", "L4", "G4", "A100", "H100")
 
 _UPDATE_BANNER_FRAGMENTS = (
@@ -65,10 +67,19 @@ _QUOTA_ERROR_FRAGMENTS = (
 _RETRYABLE_ALLOC_FRAGMENTS = (
     "service unavailable",
     "503",
+    "429",
+    "too many requests",
+    "rate limit",
     "temporarily unavailable",
     "timed out",
     "connection reset",
     "try again",
+)
+
+_RATE_LIMIT_FRAGMENTS = (
+    "429",
+    "too many requests",
+    "rate limit",
 )
 
 
@@ -263,6 +274,135 @@ class ColabSession:
             return True
         return any(s.name == self.name for s in sessions)
 
+    def _probe_target_once(
+        self,
+        target: str,
+        *,
+        attempt: int,
+        high_mem: bool,
+        probe_threads: int,
+        stop_event: threading.Event | None,
+        log: Callable[[str], None],
+    ) -> tuple[bool, bool, bool, str]:
+        """Try to allocate `target` using 1..MAX_SAFE_PROBE_THREADS isolated probes.
+
+        Returns `(acquired, retryable, rate_limited, reason)`.
+        When multiple probes run, any extra probe that also succeeds is stopped
+        immediately so duplicate billable VMs are never left running.
+        """
+        if probe_threads <= 1:
+            cmd = ["new", "-s", self.name]
+            if target != "CPU":
+                cmd.extend(["--gpu", target])
+            if high_mem:
+                cmd.append("--high-mem")
+            t0 = time.time()
+            rc, out = self.run_colab(*cmd, timeout=900)
+            if rc == 0:
+                self.gpu = target
+                self.alive = True
+                self.reused = False
+                log(f"[{self.name}] Reserved {target} session (attempt {attempt}, {time.time() - t0:.0f}s)")
+                return True, True, False, ""
+            reason = last_meaningful_line(out)
+            if _looks_like_auth_error(out):
+                raise ColabAuthError(f"Colab authentication failed: {reason}")
+            log(f"[{self.name}] {target} unavailable (attempt {attempt}): {reason}")
+            # A failed `colab new` can still leave a partial assignment behind; clean it up.
+            self.run_colab("stop", "-s", self.name, timeout=180)
+            low = out.lower()
+            retryable = any(tok in low for tok in _RETRYABLE_ALLOC_FRAGMENTS)
+            rate_limited = any(tok in low for tok in _RATE_LIMIT_FRAGMENTS)
+            return False, retryable, rate_limited, reason
+
+        winner_lock = threading.Lock()
+        winner_event = threading.Event()
+        winner: dict[str, ColabSession | None] = {"session": None}
+        auth_err: list[ColabAuthError] = []
+        results: list[tuple[bool, bool, str]] = []
+        t0 = time.time()
+
+        def run_probe(probe_idx: int) -> None:
+            if probe_idx > 0 and PROBE_STAGGER_SECONDS > 0:
+                # Stagger probes slightly so a fast win prevents extra API calls.
+                if winner_event.wait(PROBE_STAGGER_SECONDS * probe_idx):
+                    return
+            if winner_event.is_set() or (stop_event and stop_event.is_set()):
+                return
+
+            probe_name = f"{self.name}-p{probe_idx + 1}"
+            probe_sess = ColabSession(
+                probe_name,
+                colab_exe=self.colab_exe,
+                auth=self.auth,
+                state_dir=self.state_dir,
+            )
+            cmd = ["new", "-s", probe_name]
+            if target != "CPU":
+                cmd.extend(["--gpu", target])
+            if high_mem:
+                cmd.append("--high-mem")
+            rc, out = probe_sess.run_colab(*cmd, timeout=900)
+            if rc == 0:
+                claimed = False
+                with winner_lock:
+                    if winner["session"] is None and not (stop_event and stop_event.is_set()):
+                        winner["session"] = probe_sess
+                        winner_event.set()
+                        claimed = True
+                if not claimed:
+                    # Another probe already won: immediately stop the duplicate VM.
+                    log(f"[{self.name}] Extra probe {probe_name} also succeeded; stopping duplicate VM immediately.")
+                    probe_sess.run_colab("stop", "-s", probe_name, timeout=180)
+                return
+
+            reason = last_meaningful_line(out)
+            if _looks_like_auth_error(out):
+                with winner_lock:
+                    auth_err.append(ColabAuthError(f"Colab authentication failed: {reason}"))
+                    winner_event.set()
+                return
+
+            probe_sess.run_colab("stop", "-s", probe_name, timeout=180)
+            low = out.lower()
+            retryable = any(tok in low for tok in _RETRYABLE_ALLOC_FRAGMENTS)
+            rate_limited = any(tok in low for tok in _RATE_LIMIT_FRAGMENTS)
+            with winner_lock:
+                results.append((retryable, rate_limited, reason))
+                if rate_limited:
+                    winner_event.set()
+
+        threads: list[threading.Thread] = []
+        for idx in range(probe_threads):
+            th = threading.Thread(target=run_probe, args=(idx,), daemon=False)
+            th.start()
+            threads.append(th)
+        for th in threads:
+            th.join()
+
+        if auth_err:
+            raise auth_err[0]
+
+        won = winner["session"]
+        if won is not None:
+            # Adopt the winning probe's isolated name and config path.
+            self.name = won.name
+            self.config_path = won.config_path
+            self.gpu = target
+            self.alive = True
+            self.reused = False
+            log(
+                f"[{self.name}] Reserved {target} session via {probe_threads}-probe race "
+                f"(attempt {attempt}, {time.time() - t0:.0f}s)"
+            )
+            return True, True, False, ""
+
+        any_retryable = any(r[0] for r in results) if results else True
+        any_rate_limited = any(r[1] for r in results)
+        reason = results[-1][2] if results else "unavailable"
+        log(f"[{self.name}] {target} unavailable across {probe_threads} probes (attempt {attempt}): {reason}")
+        return False, any_retryable, any_rate_limited, reason
+
     def acquire(
         self,
         gpus: list[str],
@@ -272,6 +412,8 @@ class ColabSession:
         high_mem: bool = False,
         reuse: bool = True,
         retry_sleep_s: float = 30.0,
+        primary_wait_minutes: float = 0.0,
+        probe_threads: int = 1,
         max_hours: float | None = None,
         log_fn: Callable[[str], None] | None = None,
     ) -> bool:
@@ -280,6 +422,13 @@ class ColabSession:
         Starts a detached local guard when `max_hours` is provided so the VM is
         released even if this process terminates abnormally.
         """
+        if not (1 <= int(probe_threads) <= MAX_SAFE_PROBE_THREADS):
+            raise ValueError(
+                f"probe_threads must be between 1 and {MAX_SAFE_PROBE_THREADS} (got {probe_threads})"
+            )
+        if retry_sleep_s < 0:
+            raise ValueError("retry_sleep_s must be >= 0")
+
         log = log_fn or (lambda _msg: None)
         if reuse:
             rc, active, raw = self.list_sessions(timeout=120)
@@ -302,25 +451,30 @@ class ColabSession:
                         )
                     return True
 
+        primary_deadline = time.time() + max(0.0, primary_wait_minutes) * 60.0
+        active_probes = int(probe_threads)
         attempt = 0
         while time.time() < deadline and not (stop_event and stop_event.is_set()):
             attempt += 1
+            if primary_wait_minutes > 0 and len(gpus) > 1 and time.time() < primary_deadline:
+                round_targets = [gpus[0]]
+            else:
+                round_targets = list(gpus)
+
             non_retryable_errors: list[str] = []
-            for target in gpus:
+            saw_rate_limit = False
+            for target in round_targets:
                 if time.time() >= deadline or (stop_event and stop_event.is_set()):
                     break
-                cmd = ["new", "-s", self.name]
-                if target != "CPU":
-                    cmd.extend(["--gpu", target])
-                if high_mem:
-                    cmd.append("--high-mem")
-                t0 = time.time()
-                rc, out = self.run_colab(*cmd, timeout=900)
-                if rc == 0:
-                    self.gpu = target
-                    self.alive = True
-                    self.reused = False
-                    log(f"[{self.name}] Reserved {target} session (attempt {attempt}, {time.time() - t0:.0f}s)")
+                acquired, retryable, rate_limited, reason = self._probe_target_once(
+                    target,
+                    attempt=attempt,
+                    high_mem=high_mem,
+                    probe_threads=active_probes,
+                    stop_event=stop_event,
+                    log=log,
+                )
+                if acquired:
                     if max_hours:
                         start_guard(
                             self.name,
@@ -331,19 +485,15 @@ class ColabSession:
                             state_dir=self.state_dir,
                         )
                     return True
-
-                reason = last_meaningful_line(out)
-                if _looks_like_auth_error(out):
-                    raise ColabAuthError(f"Colab authentication failed: {reason}")
-                log(f"[{self.name}] {target} unavailable (attempt {attempt}): {reason}")
-                # A failed `colab new` can still leave a partial assignment behind; clean it up.
-                self.run_colab("stop", "-s", self.name, timeout=180)
-
-                low = out.lower()
-                if not any(tok in low for tok in _RETRYABLE_ALLOC_FRAGMENTS):
+                if rate_limited:
+                    saw_rate_limit = True
+                    if active_probes > 1:
+                        active_probes = 1
+                        log(f"[{self.name}] Rate limit hit; stepping down to 1 probe thread.")
+                if not retryable:
                     non_retryable_errors.append(f"{target}: {reason}")
 
-            if non_retryable_errors and len(non_retryable_errors) == len(gpus):
+            if non_retryable_errors and len(non_retryable_errors) == len(round_targets):
                 joined = "; ".join(non_retryable_errors)
                 if any(tok in joined.lower() for tok in _QUOTA_ERROR_FRAGMENTS):
                     log(f"[{self.name}] Reached account concurrency or quota limit: {joined}")
@@ -352,7 +502,8 @@ class ColabSession:
             remaining = deadline - time.time()
             if remaining <= 0 or (stop_event and stop_event.is_set()):
                 break
-            sleep_for = min(retry_sleep_s, max(0.0, remaining))
+            sleep_s = max(retry_sleep_s, MIN_RETRY_SECONDS) * (2.0 if saw_rate_limit else 1.0) if retry_sleep_s >= MIN_RETRY_SECONDS else retry_sleep_s
+            sleep_for = min(sleep_s, max(0.0, remaining))
             if stop_event:
                 stop_event.wait(sleep_for)
             else:

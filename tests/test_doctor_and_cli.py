@@ -40,14 +40,22 @@ def test_doctor_passes_when_signed_in(monkeypatch, capsys, tmp_path):
 
 def test_cli_parses_all_subcommands():
     parser = cli.build_parser()
+    cfg = parser.parse_args(["configure", "--gpu", "G4,L4", "--retry-seconds", "45", "--probe-threads", "2"])
+    assert cfg.command == "configure"
+    assert cfg.retry_seconds == 45.0
+    assert cfg.probe_threads == 2
     assert parser.parse_args(["doctor"]).command == "doctor"
     assert parser.parse_args(["pack", "a.blend", "b.blend"]).command == "pack"
-    ren = parser.parse_args(["render", "scene.blend", "--frames", "1..10", "--out", "./out", "--workers", "2"])
+    ren = parser.parse_args(
+        ["render", "scene.blend", "--frames", "1..10", "--out", "./out", "--workers", "2", "--probe-threads", "2"]
+    )
     assert ren.command == "render"
     assert ren.workers == 2
-    ex = parser.parse_args(["exec", "--run", "scripts/build.py", "--gpu", "L4,T4"])
+    assert ren.probe_threads == 2
+    ex = parser.parse_args(["exec", "--run", "scripts/build.py", "--gpu", "L4,T4", "--retry-seconds", "60"])
     assert ex.command == "exec"
     assert ex.run == ["scripts/build.py"]
+    assert ex.retry_seconds == 60.0
     st = parser.parse_args(["stop", "--all"])
     assert st.command == "stop"
     assert st.all is True

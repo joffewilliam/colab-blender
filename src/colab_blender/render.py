@@ -83,6 +83,9 @@ class RenderConfig:
     allow_blank: bool = False
     high_mem: bool = False
     acquire_hours: float = 2.0
+    retry_seconds: float = 30.0
+    primary_wait_minutes: float = 0.0
+    probe_threads: int = 1
     max_hours: float = 4.0
     chunk_timeout_s: int = 4 * 3600
     poll_s: float = 30.0
@@ -566,6 +569,9 @@ def run_render(
                     deadline=deadline,
                     stop_event=stop_event,
                     high_mem=cfg.high_mem,
+                    retry_sleep_s=cfg.retry_seconds,
+                    primary_wait_minutes=cfg.primary_wait_minutes,
+                    probe_threads=cfg.probe_threads,
                     max_hours=cfg.max_hours,
                     log_fn=log,
                 ):
@@ -627,6 +633,9 @@ def run_render(
                                 deadline=deadline,
                                 stop_event=stop_event,
                                 high_mem=cfg.high_mem,
+                                retry_sleep_s=cfg.retry_seconds,
+                                primary_wait_minutes=cfg.primary_wait_minutes,
+                                probe_threads=cfg.probe_threads,
                                 max_hours=cfg.max_hours,
                                 log_fn=log,
                             ):

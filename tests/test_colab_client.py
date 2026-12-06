@@ -231,3 +231,106 @@ def test_chunked_download_reassembles_and_detects_corruption(tmp_path, monkeypat
     with pytest.raises(ColabError, match="SHA-256 mismatch"):
         sess.download_file("/content/out.tar", bad_dst, chunk_bytes=300)
     assert not bad_dst.exists()
+
+
+def test_acquire_rejects_probe_threads_above_safe_cap(tmp_path):
+    sess = ColabSession("w1", colab_exe="/fake/colab", state_dir=tmp_path)
+    with pytest.raises(ValueError, match="probe_threads"):
+        sess.acquire(["G4"], deadline=time.time() + 10, probe_threads=4)
+
+
+def test_acquire_multiprobes_immediately_stops_duplicate_winner(tmp_path, monkeypatch):
+    import threading
+    from colab_blender import colab_client
+
+    barrier = threading.Barrier(2)
+    stopped_sessions: list[str] = []
+    lock = threading.Lock()
+
+    def fake_run_colab(self, *args, **kwargs):
+        if args[0] == "sessions":
+            return 0, "[colab] No active sessions found on server."
+        if args[0] == "new":
+            # Both probes succeed simultaneously; only one may be kept.
+            barrier.wait(timeout=5)
+            return 0, "READY"
+        if args[0] == "stop":
+            with lock:
+                stopped_sessions.append(args[2])
+            return 0, "stopped"
+        raise AssertionError(f"Unexpected call: {args}")
+
+    monkeypatch.setattr(ColabSession, "run_colab", fake_run_colab)
+    monkeypatch.setattr(colab_client, "PROBE_STAGGER_SECONDS", 0.0)
+
+    sess = ColabSession("race", colab_exe="/fake/colab", state_dir=tmp_path)
+    ok = sess.acquire(["G4"], deadline=time.time() + 30, probe_threads=2, retry_sleep_s=0.01)
+    assert ok is True
+    assert sess.alive is True
+    assert sess.gpu == "G4"
+    assert sess.name in ("race-p1", "race-p2")
+    # The duplicate winning probe MUST have been stopped immediately.
+    expected_loser = "race-p2" if sess.name == "race-p1" else "race-p1"
+    assert stopped_sessions == [expected_loser]
+
+
+def test_acquire_multiprobes_steps_down_on_rate_limit(tmp_path, monkeypatch):
+    from colab_blender import colab_client
+
+    seen_names: list[str] = []
+
+    def fake_run_colab(self, *args, **kwargs):
+        if args[0] == "sessions":
+            return 0, "[colab] No active sessions found on server."
+        if args[0] == "new":
+            seen_names.append(args[2])
+            if args[2].startswith("rl-p"):
+                return 1, "429 Too Many Requests"
+            return 0, "READY"
+        if args[0] == "stop":
+            return 0, "stopped"
+        raise AssertionError(f"Unexpected call: {args}")
+
+    monkeypatch.setattr(ColabSession, "run_colab", fake_run_colab)
+    monkeypatch.setattr(colab_client, "PROBE_STAGGER_SECONDS", 0.0)
+
+    sess = ColabSession("rl", colab_exe="/fake/colab", state_dir=tmp_path)
+    ok = sess.acquire(["G4"], deadline=time.time() + 30, probe_threads=2, retry_sleep_s=0.01)
+    assert ok is True
+    # After 429 on probe round, second round stepped down to single-thread session `rl`.
+    assert sess.name == "rl"
+    assert "rl" in seen_names
+
+
+def test_acquire_primary_wait_holds_before_fallback(tmp_path, monkeypatch):
+    requested_gpus: list[str] = []
+    clock = {"now": 1000.0}
+
+    monkeypatch.setattr(time, "time", lambda: clock["now"])
+    monkeypatch.setattr(time, "sleep", lambda s: clock.__setitem__("now", clock["now"] + s))
+
+    def fake_run_colab(self, *args, **kwargs):
+        if args[0] == "sessions":
+            return 0, "[colab] No active sessions found on server."
+        if args[0] == "new":
+            gpu = args[4]
+            requested_gpus.append(gpu)
+            if gpu == "L4":
+                return 0, "READY"
+            return 1, "503 Service Unavailable"
+        if args[0] == "stop":
+            return 0, "stopped"
+        raise AssertionError(f"Unexpected call: {args}")
+
+    monkeypatch.setattr(ColabSession, "run_colab", fake_run_colab)
+    sess = ColabSession("w1", colab_exe="/fake/colab", state_dir=tmp_path)
+    ok = sess.acquire(
+        ["G4", "L4"],
+        deadline=clock["now"] + 600,
+        retry_sleep_s=30.0,
+        primary_wait_minutes=1.0,
+    )
+    assert ok is True
+    assert sess.gpu == "L4"
+    # First two attempts (t=1000, t=1030) only requested G4; at t=1060 it widened to G4 then L4.
+    assert requested_gpus == ["G4", "G4", "G4", "L4"]
