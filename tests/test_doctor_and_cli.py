@@ -16,6 +16,27 @@ def test_doctor_fails_cleanly_when_colab_missing(monkeypatch, capsys):
     assert "[fail] colab CLI:" in out
 
 
+def test_doctor_reports_not_signed_in_cleanly_on_oauth_prompt(monkeypatch, capsys):
+    monkeypatch.setattr(doctor, "find_colab_binary", lambda: "/fake/colab")
+    monkeypatch.setattr(doctor.shutil, "which", lambda _name: "/fake/colab")
+    monkeypatch.setattr(doctor, "find_local_blender", lambda: None)
+
+    def fake_run_plain(cmd, timeout=60):
+        if "version" in cmd:
+            return 0, "0.8.1\n"
+        if "sessions" in cmd:
+            return 1, "To authorize colab-cli, visit this URL...\nEnter the authorization code: EOFError"
+        raise AssertionError(f"Unexpected cmd: {cmd}")
+
+    monkeypatch.setattr(doctor, "_run_plain", fake_run_plain)
+    rc = doctor.run_doctor()
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "[fail] Colab auth: not signed in yet." in out
+    assert "Option A (personal PC" in out
+    assert "Option B (headless Linux" in out
+
+
 def test_doctor_passes_when_signed_in(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(doctor, "find_colab_binary", lambda: "/fake/colab")
     monkeypatch.setattr(doctor.shutil, "which", lambda _name: "/fake/colab")

@@ -12,11 +12,38 @@ description: >-
 
 Offload heavy Blender work (Cycles animation renders, texture bakes, rigging, procedural builds, and validation checks) to Google Colab GPU virtual machines (VMs) through `colab-blender` and `google-colab-cli`.
 
-## Interactive install and setup (ask only what is missing)
+## Interactive install and setup (cold start to ready)
 
-Run this setup flow automatically whenever the user asks to **install**, **set up**, or **configure** `colab-blender`, or before the first run when `colab-blender configure --show` reports no saved defaults file. Do not finish an install without configuring defaults unless the user already has a saved profile or declined configuration.
+Run this workflow in order whenever the user asks to **install**, **set up**, or **configure** `colab-blender`, or before the first run when tools, sign-in, or saved defaults are missing.
 
-### Rule: skip what the user already stated
+### Phase 1: Bootstrap missing tools automatically
+
+Check whether `uv`, `colab` (`google-colab-cli`), and `colab-blender` are installed. Install anything missing without asking the user to run manual commands (see [references/setup-checklist.md](./references/setup-checklist.md) for Windows PowerShell vs. macOS/Linux commands):
+
+1. If `uv` is missing, install `uv` (it also fetches Python 3.12+ automatically for `google-colab-cli`).
+2. If `colab` is missing, run `uv tool install google-colab-cli`. On Windows, also ensure `%USERPROFILE%\.local\bin` is on `PATH` (`uv tool update-shell`).
+3. If `colab-blender` is missing, run `uv tool install "colab-blender[verify] @ git+https://github.com/joffewilliam/colab-blender.git"`.
+
+### Phase 2: Check authentication and compute units (no hanging)
+
+Run `colab-blender doctor` (it closes stdin so unauthenticated OAuth prompts fail fast instead of hanging):
+
+```bash
+colab-blender doctor
+```
+
+If `doctor` reports that `colab` is not signed in:
+
+- **Do not run interactive `colab sessions` inside a non-interactive agent shell.** On first sign-in, `google-colab-cli` prints a Google URL and blocks waiting for a pasted authorization code from stdin.
+- **No Google Cloud project, API key, or OAuth secret file is required for personal machines.** `google-colab-cli` bundles Google's public OAuth client and stores the user's token in the OS keyring (Windows Credential Locker, macOS Keychain, or Linux SecretService).
+- Ask the user to sign in using one of two paths, then wait for them to confirm:
+  - **Personal workstation (`oauth2`, default)**: open a normal terminal, run `colab sessions`, open the printed Google URL in a browser, approve access, and paste the authorization code back into that terminal.
+  - **Headless Linux / SSH / locked keyring (`adc`)**: run `gcloud auth application-default login --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory` and configure `--auth adc`.
+- After the user confirms sign-in, re-run `colab-blender doctor` to verify authentication and check their compute-unit balance (`colab usage`). If their balance is `0` and they plan to target paid GPUs (`G4`, `L4`, `A100`, `H100`), tell them to add Colab Pro or Pay-As-You-Go compute units (`colab pay`).
+
+### Phase 3: Configure defaults (ask only what is missing)
+
+Do not finish an install without configuring defaults unless the user already has a saved profile or declined configuration.
 
 1. Read the user's request carefully and extract any choices they already gave (for example GPU target, retry interval, probe threads, primary GPU wait window, or max hours).
 2. Check whether saved defaults already exist:
@@ -74,13 +101,12 @@ colab-blender configure \
   --max-hours <hours>
 ```
 
-Then run the preflight check:
+Then run a final check to confirm defaults, authentication, and balance:
 
 ```bash
+colab-blender configure --show
 colab-blender doctor
 ```
-
-If `colab` is missing or unauthenticated, follow [references/setup-checklist.md](./references/setup-checklist.md).
 
 ## Core workflows
 

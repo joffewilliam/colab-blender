@@ -85,6 +85,22 @@ def test_run_colab_places_global_flags_before_subcommand_and_sets_utf8(tmp_path,
     assert env["COLAB_CLI_ASSIGN_RETRIES"] == "0"
 
 
+def test_run_colab_closes_stdin_by_default_and_detects_oauth_prompt(tmp_path, monkeypatch):
+    seen_kwargs: dict[str, object] = {}
+
+    def fake_run(cmd, **kwargs):
+        seen_kwargs.update(kwargs)
+        return subprocess.CompletedProcess(
+            cmd, 1, stdout="", stderr="To authorize colab-cli, visit this URL\nEnter the authorization code: "
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    sess = ColabSession("w1", colab_exe="/fake/colab", state_dir=tmp_path)
+    with pytest.raises(ColabAuthError):
+        sess.acquire(["L4"], deadline=time.time() + 10)
+    assert seen_kwargs.get("stdin") is subprocess.DEVNULL
+
+
 def test_acquire_falls_back_to_second_gpu_and_cleans_failed_attempt(tmp_path, monkeypatch):
     calls: list[tuple[str, ...]] = []
 

@@ -17,6 +17,7 @@ from .pack import find_local_blender
 def _run_plain(cmd: list[str], timeout: int = 60) -> tuple[int, str]:
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     kwargs: dict[str, object] = {
+        "stdin": subprocess.DEVNULL,
         "capture_output": True,
         "text": True,
         "encoding": "utf-8",
@@ -61,14 +62,22 @@ def run_doctor(*, auth: str | None = None, state_dir: Path | None = None) -> int
     rc, sess_out = _run_plain([*base_cmd, "sessions"], timeout=60)
     if rc != 0:
         ok = False
-        print(f"[fail] Colab auth: {last_meaningful_line(sess_out)}")
-        print("       Sign in with `colab sessions` (oauth2) or run:")
+        low = sess_out.lower()
+        if "to authorize colab-cli" in low or "enter the authorization code" in low:
+            print("[fail] Colab auth: not signed in yet.")
+        else:
+            print(f"[fail] Colab auth: {last_meaningful_line(sess_out)}")
+        print("       Option A (personal PC, no Google Cloud project needed):")
+        print("         Run `colab sessions` in your own terminal, open the printed Google URL,")
+        print("         approve access, and paste the authorization code back.")
+        print("       Option B (headless Linux / SSH / locked keyring):")
         print(
-            "       gcloud auth application-default login "
+            "         gcloud auth application-default login "
             "--scopes=openid,https://www.googleapis.com/auth/cloud-platform,"
             "https://www.googleapis.com/auth/userinfo.email,"
             "https://www.googleapis.com/auth/colaboratory"
         )
+        print("         Then save `--auth adc` with `colab-blender configure --auth adc`.")
     else:
         sessions = parse_sessions_output(sess_out)
         if sessions:

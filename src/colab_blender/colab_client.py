@@ -53,6 +53,8 @@ _AUTH_ERROR_FRAGMENTS = (
     "http error 401",
     "reauthentication is needed",
     "client oauth config not found",
+    "to authorize colab-cli",
+    "enter the authorization code",
 )
 
 _QUOTA_ERROR_FRAGMENTS = (
@@ -246,7 +248,6 @@ class ColabSession:
         """Run `colab` with isolated state and UTF-8 encoding."""
         cmd = [*self._base_cmd(), *args]
         kwargs: dict[str, object] = {
-            "input": stdin_text,
             "capture_output": True,
             "text": True,
             "encoding": "utf-8",
@@ -254,6 +255,12 @@ class ColabSession:
             "timeout": timeout,
             "env": self._subprocess_env(extra_env),
         }
+        if stdin_text is not None:
+            kwargs["input"] = stdin_text
+        else:
+            # Close stdin so an unauthenticated `colab` OAuth prompt fails fast
+            # with EOFError instead of hanging until timeout.
+            kwargs["stdin"] = subprocess.DEVNULL
         if os.name == "nt":
             kwargs["creationflags"] = NO_WINDOW
         try:
